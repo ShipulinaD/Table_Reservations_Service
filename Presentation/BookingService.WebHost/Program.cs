@@ -1,7 +1,14 @@
+using BookingService.Application.Services;
+using BookingService.Application.Services.Abstractions;
+using BookingService.Application.Services.Mapping;
 using BookingService.Domain.Repositories.Abstractions;
 using BookingService.Infrastructure.EntityFramework;
 using BookingService.Infrastructure.EntityFramework.RepositoriesEF;
 using BookingService.WebHost.Helpers;
+using BookingService.WebHost.Mapping;
+using BookingService.WebHost.Middlewares;
+using FluentValidation;
+using FluentValidation.AspNetCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 
@@ -35,6 +42,20 @@ public class Program
         builder.Services.AddScoped<ITableRepository, EfTableRepository>();
         builder.Services.AddScoped<IReservationRepository, EfReservationRepository>();
 
+        builder.Services.AddScoped<IUsersApplicationService, UsersApplicationService>();
+        builder.Services.AddScoped<IAdminsApplicationService, AdminsApplicationService>();
+        builder.Services.AddScoped<ICafesApplicationService, CafesApplicationService>();
+        builder.Services.AddScoped<ITablesApplicationService, TablesApplicationService>();
+        builder.Services.AddScoped<IReservationsApplicationService, ReservationsApplicationService>();
+
+        builder.Services.AddAutoMapper(typeof(ApplicationProfile), typeof(PresentationProfile));
+
+        builder.Services.AddValidatorsFromAssemblyContaining<Program>();
+        builder.Services.AddFluentValidationAutoValidation();
+
+        builder.Services.AddExceptionHandler<DomainExceptionHandler>();
+        builder.Services.AddProblemDetails();
+
         builder.Services.AddControllers();
         builder.Services.AddEndpointsApiExplorer();
         builder.Services.AddSwaggerGen(c =>
@@ -43,11 +64,13 @@ public class Program
             {
                 Version = "v1",
                 Title = "Booking service API",
-                Description = "API бронирования столиков в кафе."
+                Description = "API бронирования столиков в кафе. Авторизации нет: кто действует, передаётся в запросе (userId / adminId)."
             });
         });
 
         var app = builder.Build();
+
+        app.UseExceptionHandler();
 
         if (app.Environment.IsDevelopment())
         {

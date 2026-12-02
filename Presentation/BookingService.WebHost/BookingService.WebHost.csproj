@@ -7,6 +7,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="AutoMapper" Version="13.0.1" />
+    <PackageReference Include="FluentValidation" Version="11.10.0" />
+    <PackageReference Include="FluentValidation.AspNetCore" Version="11.3.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.8" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.8">
       <PrivateAssets>all</PrivateAssets>
@@ -17,7 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Domain\BookingService.Domain.Repositories.Abstractions\BookingService.Domain.Repositories.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Application\BookingService.Application.Services\BookingService.Application.Services.csproj" />
     <ProjectReference Include="..\..\Infrastructure\BookingService.Infrastructure.EntityFramework\BookingService.Infrastructure.EntityFramework.csproj" />
   </ItemGroup>
 
