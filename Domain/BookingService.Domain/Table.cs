@@ -2,62 +2,72 @@ using BookingService.Domain.Base;
 using BookingService.Domain.Exceptions;
 using BookingService.ValueObjects;
 
-namespace BookingService.Domain
+namespace BookingService.Domain;
+
+public class Table : Entity<Guid>
 {
-    /// <summary>
-    /// Represents the table in a cafe.
-    /// </summary>
-    public class Table : Entity<Guid>
+    private readonly ICollection<Reservation> _reservations = [];
+
+    public int Number { get; private set; }
+
+    public Seats Seats { get; private set; } = default!;
+
+    public Cafe Cafe { get; } = default!;
+
+    public IReadOnlyCollection<Reservation> Reservations => _reservations.ToList().AsReadOnly();
+
+    protected Table()
     {
-        private readonly ICollection<Reservation> _reservations = new List<Reservation>();
+    }
 
-        public int Number { get; private set; }
+    internal Table(Cafe cafe, int number, Seats seats)
+        : this(Guid.NewGuid(), cafe, number, seats)
+    {
+    }
 
-        public Seats Seats { get; private set; } = default!;
+    protected Table(Guid id, Cafe cafe, int number, Seats seats)
+        : base(id)
+    {
+        Cafe = cafe ?? throw new ArgumentNullValueException(nameof(cafe));
+        Seats = seats ?? throw new ArgumentNullValueException(nameof(seats));
 
-        public Cafe Cafe { get; } = default!;
+        if (number < 1)
+            throw new ArgumentOutOfRangeException(nameof(number), number, "Table number must be positive.");
 
-        // Расписание столика — все его брони
-        public IReadOnlyCollection<Reservation> Reservations =>
-            _reservations.ToList().AsReadOnly();
+        Number = number;
+    }
 
-        protected Table()
-        {
-        }
+    internal bool IsFree(TimeRange timeRange)
+        => !_reservations.Any(r => r.OverlapsWith(timeRange));
 
-        public Table(Cafe cafe, int number, Seats seats)
-            : this(Guid.NewGuid(), cafe, number, seats) { }
+    internal bool HasUpcomingReservations()
+        => _reservations.Any(r => r.IsActive() && r.TimeRange.EndTime > DateTime.UtcNow);
 
-        protected Table(Guid id, Cafe cafe, int number, Seats seats) : base(id)
-        {
-            Cafe = cafe ?? throw new ArgumentNullValueException(nameof(cafe));
-            Seats = seats ?? throw new ArgumentNullValueException(nameof(seats));
+    internal void AddReservation(Reservation reservation)
+    {
+        if (reservation == null) throw new ArgumentNullValueException(nameof(reservation));
 
-            if (number < 1)
-                throw new ArgumentOutOfRangeException(nameof(number), "Table number must be positive.");
+        var conflict = _reservations.FirstOrDefault(r => r.OverlapsWith(reservation.TimeRange));
+        if (conflict != null)
+            throw new TableAlreadyBookedException(this, conflict);
 
-            Number = number;
-        }
+        _reservations.Add(reservation);
+    }
 
-        public bool SetSeats(Seats newSeats)
-        {
-            if (newSeats == null) throw new ArgumentNullValueException(nameof(newSeats));
-            if (Seats == newSeats) return false;
-            Seats = newSeats;
-            return true;
-        }
+    internal bool ChangeSeats(Seats newSeats)
+    {
+        if (newSeats == null) throw new ArgumentNullValueException(nameof(newSeats));
 
-        // Добавляет бронь в расписание столика.
-        // Если столик уже занят на этот интервал — бросает исключение.
-        internal void AddReservation(Reservation reservation)
-        {
-            if (reservation == null) throw new ArgumentNullValueException(nameof(reservation));
+        if (Seats == newSeats) return false;
 
-            var conflict = _reservations.FirstOrDefault(r => r.OverlapsWith(reservation.TimeRange));
-            if (conflict != null)
-                throw new TableAlreadyBookedException(this, conflict);
+        var tooBig = _reservations.FirstOrDefault(r =>
+            r.IsActive()
+            && r.TimeRange.EndTime > DateTime.UtcNow
+            && r.GuestsCount.Value > newSeats.Value);
+        if (tooBig != null)
+            throw new TableSeatsConflictException(this, tooBig);
 
-            _reservations.Add(reservation);
-        }
+        Seats = newSeats;
+        return true;
     }
 }

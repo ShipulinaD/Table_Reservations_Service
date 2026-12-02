@@ -2,74 +2,96 @@ using BookingService.Domain.Base;
 using BookingService.Domain.Exceptions;
 using BookingService.ValueObjects;
 
-namespace BookingService.Domain
+namespace BookingService.Domain;
+
+public class Admin : Entity<Guid>
 {
-    /// <summary>
-    /// Represents the admin of a cafe.
-    /// </summary>
-    public class Admin : Entity<Guid>
+    public Name Name { get; private set; } = default!;
+
+    public Phone Phone { get; private set; } = default!;
+
+    public Cafe Cafe { get; } = default!;
+
+    protected Admin()
     {
-        public Name Name { get; } = default!;
+    }
 
-        public Phone Phone { get; } = default!;
+    public Admin(Cafe cafe, Name name, Phone phone)
+        : this(Guid.NewGuid(), cafe, name, phone)
+    {
+    }
 
-        public Cafe Cafe { get; } = default!;
+    public Admin(Guid id, Cafe cafe, Name name, Phone phone)
+        : base(id)
+    {
+        Cafe = cafe ?? throw new ArgumentNullValueException(nameof(cafe));
+        Name = name ?? throw new ArgumentNullValueException(nameof(name));
+        Phone = phone ?? throw new ArgumentNullValueException(nameof(phone));
+    }
 
-        protected Admin()
-        {
-        }
+    public IReadOnlyCollection<Reservation> ViewReservations(
+        IEnumerable<Reservation> reservations,
+        ReservationStatus? status = null,
+        DateTime? date = null)
+    {
+        if (reservations == null) throw new ArgumentNullValueException(nameof(reservations));
 
-        public Admin(Cafe cafe, Name name, Phone phone)
-            : this(Guid.NewGuid(), cafe, name, phone) { }
+        return reservations
+            .Where(r => r.Table.Cafe == Cafe)
+            .Where(r => status == null || r.Status == status)
+            .Where(r => date == null || r.TimeRange.StartTime.Date == date.Value.Date)
+            .OrderBy(r => r.TimeRange.StartTime)
+            .ToList()
+            .AsReadOnly();
+    }
 
-        protected Admin(Guid id, Cafe cafe, Name name, Phone phone) : base(id)
-        {
-            Cafe = cafe ?? throw new ArgumentNullValueException(nameof(cafe));
-            Name = name ?? throw new ArgumentNullValueException(nameof(name));
-            Phone = phone ?? throw new ArgumentNullValueException(nameof(phone));
-        }
+    public void ConfirmReservation(Reservation reservation)
+    {
+        if (reservation == null) throw new ArgumentNullValueException(nameof(reservation));
 
-        /// <summary>
-        /// Подтверждает бронь от имени администратора этого кафе.
-        /// Правила:
-        ///  - бронь должна относиться к кафе этого админа;
-        ///  - столик должен быть свободен на интервал брони (нет других активных пересекающихся броней).
-        /// Use-case: "Подтвердить бронь".
-        /// </summary>
-        public void ConfirmReservation(Reservation reservation)
-        {
-            if (reservation == null) throw new ArgumentNullValueException(nameof(reservation));
+        EnsureOwnCafe(reservation.Table);
 
-            // 1) Админ работает только со своим кафе
-            if (reservation.Table.Cafe != this.Cafe)
-                throw new AnotherCafeAdminException(reservation.Table.Cafe, this);
+        var conflict = reservation.Table.Reservations
+            .FirstOrDefault(r => r != reservation && r.OverlapsWith(reservation.TimeRange));
+        if (conflict != null)
+            throw new TableAlreadyBookedException(reservation.Table, conflict);
 
-            // 2) Столик должен быть свободен на интервал этой брони.
-            //    Сама бронь учитываться не должна — её состояние решит Reservation.Confirm.
-            var hasConflict = reservation.Table.Reservations
-                .Any(r => r != reservation && r.OverlapsWith(reservation.TimeRange));
+        reservation.Confirm(this);
+    }
 
-            if (hasConflict)
-                throw new TableAlreadyBookedException(reservation.Table, reservation);
+    public void RejectReservation(Reservation reservation)
+    {
+        if (reservation == null) throw new ArgumentNullValueException(nameof(reservation));
 
-            reservation.Confirm(this);
-        }
+        EnsureOwnCafe(reservation.Table);
 
-        /// <summary>
-        /// Отклоняет бронь от имени администратора этого кафе.
-        /// Правило: бронь должна относиться к кафе этого админа.
-        /// Use-case: "Отклонить бронь".
-        /// </summary>
-        public void RejectReservation(Reservation reservation)
-        {
-            if (reservation == null) throw new ArgumentNullValueException(nameof(reservation));
+        reservation.Reject(this);
+    }
 
-            // Админ работает только со своим кафе
-            if (reservation.Table.Cafe != this.Cafe)
-                throw new AnotherCafeAdminException(reservation.Table.Cafe, this);
+    public Table AddTable(int number, Seats seats)
+        => Cafe.AddTable(number, seats);
 
-            reservation.Reject(this);
-        }
+    public bool ChangeTableSeats(Table table, Seats seats)
+    {
+        if (table == null) throw new ArgumentNullValueException(nameof(table));
 
+        EnsureOwnCafe(table);
+
+        return table.ChangeSeats(seats);
+    }
+
+    public void RemoveTable(Table table)
+    {
+        if (table == null) throw new ArgumentNullValueException(nameof(table));
+
+        EnsureOwnCafe(table);
+
+        Cafe.RemoveTable(table);
+    }
+
+    private void EnsureOwnCafe(Table table)
+    {
+        if (table.Cafe != Cafe)
+            throw new AnotherCafeAdminException(table.Cafe, this);
     }
 }

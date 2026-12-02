@@ -2,89 +2,72 @@ using BookingService.Domain.Base;
 using BookingService.Domain.Exceptions;
 using BookingService.ValueObjects;
 
-namespace BookingService.Domain
+namespace BookingService.Domain;
+
+public class User : Entity<Guid>
 {
-    /// <summary>
-    /// Представляет пользователя (клиента, который бронирует столики).
-    /// </summary>
-    public class User(Guid id, Name name, Phone phone) : Entity<Guid>(id)
+    private readonly ICollection<Reservation> _reservations = [];
+
+    public Name Name { get; private set; } = default!;
+
+    public Phone Phone { get; private set; } = default!;
+
+    public IReadOnlyCollection<Reservation> Reservations => _reservations.ToList().AsReadOnly();
+
+    protected User()
     {
-        /// <summary>
-        /// Бронирования пользователя.
-        /// </summary>
-        private readonly ICollection<Reservation> _reservations = [];
+    }
 
-        /// <summary>
-        /// Получает имя пользователя.
-        /// </summary>
-        public Name Name { get; private set; } = name ?? throw new ArgumentNullValueException(nameof(name));
+    public User(Name name, Phone phone)
+        : this(Guid.NewGuid(), name, phone)
+    {
+    }
 
-        /// <summary>
-        /// Получает номер телефона пользователя.
-        /// </summary>
-        public Phone Phone { get; private set; } = phone ?? throw new ArgumentNullValueException(nameof(phone));
+    public User(Guid id, Name name, Phone phone)
+        : base(id)
+    {
+        Name = name ?? throw new ArgumentNullValueException(nameof(name));
+        Phone = phone ?? throw new ArgumentNullValueException(nameof(phone));
+    }
 
-        /// <summary>
-        /// Получает бронирования пользователя.
-        /// </summary>
-        public IReadOnlyCollection<Reservation> Reservations =>
-            _reservations.ToList().AsReadOnly();
+    public IReadOnlyCollection<Table> ViewAvailableTables(Cafe cafe, TimeRange timeRange, GuestsCount guestsCount)
+    {
+        if (cafe == null) throw new ArgumentNullValueException(nameof(cafe));
+        if (timeRange == null) throw new ArgumentNullValueException(nameof(timeRange));
+        if (guestsCount == null) throw new ArgumentNullValueException(nameof(guestsCount));
 
-        /// <summary>
-        /// Создаёт новое бронирование столика на указанный временной интервал.
-        /// Use-case: "Создать бронь".
-        /// </summary>
-        public Reservation CreateReservation(Table table, TimeRange timeRange, GuestsCount guestsCount)
-        {
-            if (table == null) throw new ArgumentNullValueException(nameof(table));
-            if (timeRange == null) throw new ArgumentNullValueException(nameof(timeRange));
-            if (guestsCount == null) throw new ArgumentNullValueException(nameof(guestsCount));
+        EnsureInFuture(timeRange);
 
-            // Проверка: количество гостей не должно превышать количество мест за столиком
-            if (guestsCount.Value > table.Seats.Value)
-                throw new GuestsExceedSeatsException(table, guestsCount.Value);
+        return cafe.GetAvailableTables(timeRange, guestsCount);
+    }
 
-            var reservation = new Reservation(this, table, timeRange, guestsCount);
+    public Reservation CreateReservation(Table table, TimeRange timeRange, GuestsCount guestsCount)
+    {
+        if (table == null) throw new ArgumentNullValueException(nameof(table));
+        if (timeRange == null) throw new ArgumentNullValueException(nameof(timeRange));
+        if (guestsCount == null) throw new ArgumentNullValueException(nameof(guestsCount));
 
-            // регистрируем бронь в расписании столика
-            // если столик уже занят на это время - здесь будет TableAlreadyBookedException
-            table.AddReservation(reservation);
+        EnsureInFuture(timeRange);
 
-            _reservations.Add(reservation);
-            return reservation;
-        }
+        var reservation = new Reservation(this, table, timeRange, guestsCount);
+        table.AddReservation(reservation);
+        _reservations.Add(reservation);
+        return reservation;
+    }
 
-        /// <summary>
-        /// Отменяет бронирование, сделанное этим пользователем.
-        /// Use-case: "Отменить бронь".
-        /// </summary>
-        /// <param name="reservation">Бронирование, которое нужно отменить.</param>
-        /// <returns><c>true</c>, если бронирование было успешно отменено.</returns>
-        /// <exception cref="ArgumentNullValueException">
-        /// Если <paramref name="reservation"/> равно <c>null</c>.
-        /// </exception>
-        /// <exception cref="AnotherUserCancelReservationException">
-        /// Если бронирование не принадлежит этому пользователю
-        /// или отсутствует в его списке бронирований.
-        /// </exception>
-        public bool CancelReservation(Reservation reservation)
-        {
-            // Проверка: бронирование не должно быть null
-            if (reservation == null)
-                throw new ArgumentNullValueException(nameof(reservation));
+    public void CancelReservation(Reservation reservation)
+    {
+        if (reservation == null) throw new ArgumentNullValueException(nameof(reservation));
 
-            // Проверка: пользователь может отменить только свои бронирования
-            if (reservation.User != this)
-                throw new AnotherUserCancelReservationException(reservation, this);
+        if (reservation.User != this)
+            throw new AnotherUserCancelReservationException(reservation, this);
 
-            // Проверка: бронирование должно присутствовать в списке бронирований пользователя
-            if (!_reservations.Contains(reservation))
-                throw new AnotherUserCancelReservationException(reservation, this);
+        reservation.Cancel();
+    }
 
-            // Сам Reservation отвечает за проверку статуса и времени
-            // (InvalidReservationStatusException / CancelPastReservationException)
-            reservation.Cancel();
-            return true;
-        }
+    private static void EnsureInFuture(TimeRange timeRange)
+    {
+        if (timeRange.StartTime <= DateTime.UtcNow)
+            throw new ReservationInPastException(timeRange);
     }
 }

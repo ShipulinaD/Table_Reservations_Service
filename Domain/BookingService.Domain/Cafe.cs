@@ -2,58 +2,63 @@ using BookingService.Domain.Base;
 using BookingService.Domain.Exceptions;
 using BookingService.ValueObjects;
 
-namespace BookingService.Domain
+namespace BookingService.Domain;
+
+public class Cafe : Entity<Guid>
 {
-    /// <summary>
-    /// Represents the cafe. Contains a set of tables.
-    /// </summary>
-    public class Cafe(Guid id, Name name, Address address) : Entity<Guid>(id)
+    private readonly ICollection<Table> _tables = [];
+
+    public Name Name { get; private set; } = default!;
+
+    public Address Address { get; private set; } = default!;
+
+    public IReadOnlyCollection<Table> Tables => _tables.ToList().AsReadOnly();
+
+    protected Cafe()
     {
-        private readonly ICollection<Table> _tables = [];
+    }
 
-        /// <summary>
-        /// Gets the cafe's name.
-        /// </summary>
-        public Name Name { get; } = name ?? throw new ArgumentNullValueException(nameof(name));
+    public Cafe(Name name, Address address)
+        : this(Guid.NewGuid(), name, address)
+    {
+    }
 
-        /// <summary>
-        /// Gets the cafe's address.
-        /// </summary>
-        public Address Address { get; } = address ?? throw new ArgumentNullValueException(nameof(address));
+    public Cafe(Guid id, Name name, Address address)
+        : base(id)
+    {
+        Name = name ?? throw new ArgumentNullValueException(nameof(name));
+        Address = address ?? throw new ArgumentNullValueException(nameof(address));
+    }
 
-        /// <summary>
-        /// Gets the cafe's tables.
-        /// </summary>
-        public IReadOnlyCollection<Table> Tables =>
-            _tables.ToList().AsReadOnly();
+    internal IReadOnlyCollection<Table> GetAvailableTables(TimeRange timeRange, GuestsCount guestsCount)
+        => _tables
+            .Where(t => t.Seats.Value >= guestsCount.Value && t.IsFree(timeRange))
+            .OrderBy(t => t.Number)
+            .ToList()
+            .AsReadOnly();
 
-        /// <summary>
-        /// Adds a table to the cafe.
-        /// Use-case: "Управлять столиками".
-        /// </summary>
-        public void AddTable(Table table)
-        {
-            if (table == null) throw new ArgumentNullValueException(nameof(table));
+    internal Table AddTable(int number, Seats seats)
+    {
+        if (seats == null) throw new ArgumentNullValueException(nameof(seats));
 
-            if (table.Cafe != this) throw new AnotherCafeTableException(this, table);
+        if (_tables.Any(t => t.Number == number))
+            throw new TableNumberAlreadyExistsException(this, number);
 
-            if (!_tables.Contains(table))
-                _tables.Add(table);
-        }
+        var table = new Table(this, number, seats);
+        _tables.Add(table);
+        return table;
+    }
 
-        /// <summary>
-        /// Removes a table from the cafe.
-        /// Use-case: "Управлять столиками".
-        /// </summary>
-        public void RemoveTable(Table table)
-        {
-            if (table == null) throw new ArgumentNullValueException(nameof(table));
+    internal void RemoveTable(Table table)
+    {
+        if (table == null) throw new ArgumentNullValueException(nameof(table));
 
-            if (table.Cafe != this) throw new AnotherCafeTableException(this, table);
+        if (!_tables.Contains(table))
+            throw new TableNotBelongCafeException(this, table);
 
-            if (!_tables.Contains(table)) throw new TableNotBelongCafeException(this, table);
+        if (table.HasUpcomingReservations())
+            throw new TableHasReservationsException(table);
 
-            _tables.Remove(table);
-        }
+        _tables.Remove(table);
     }
 }
